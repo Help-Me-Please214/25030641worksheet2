@@ -1,22 +1,21 @@
 # compiler flags for kernel C code: 32-bit, no C library or start-up files
-CFLAGS = -m32 -nostdlib -nostdinc -fno-builtin -fno-stack-protector \
+CFLAGS = -I. -m32 -nostdlib -nostdinc -fno-builtin -fno-stack-protector \
          -nostartfiles -nodefaultlibs -Wall -Wextra -c
+
+OBJECTS = source/loader.o source/kmain.o drivers/frame_buffer.o drivers/io.o
 
 # default: build the bootable CD image
 all: os.iso
 
-# assemble the loader (32-bit ELF object)
-source/loader.o: source/loader.asm
-	nasm -f elf32 source/loader.asm -o source/loader.o
+kernel.elf: $(OBJECTS) source/link.ld
+	ld -T source/link.ld -melf_i386 $(OBJECTS) -o kernel.elf
 
-# compile the C functions called from the loader
-source/kmain.o: source/kmain.c
-	gcc $(CFLAGS) source/kmain.c -o source/kmain.o
+# pattern rules: how to build any .o from a .c or .asm file
+%.o: %.c
+	gcc $(CFLAGS) $< -o $@
 
-# link into the kernel, using the linker script (load at 1 MB)
-kernel.elf: source/loader.o source/kmain.o source/link.ld
-	ld -T source/link.ld -melf_i386 source/loader.o source/kmain.o -o kernel.elf
-
+%.o: %.asm
+	nasm -f elf32 $< -o $@
 # copy the kernel into the GRUB folder and build the ISO
 os.iso: kernel.elf iso/boot/grub/menu.lst
 	cp kernel.elf iso/boot/kernel.elf
@@ -28,5 +27,10 @@ os.iso: kernel.elf iso/boot/grub/menu.lst
 run: os.iso
 	qemu-system-i386 -nographic -boot d -cdrom os.iso -m 32 -d cpu -D logQ.txt
 
+# boot with a visible text screen; quit via: telnet localhost 45454, then type quit
+run-curses: os.iso
+	qemu-system-i386 -display curses -monitor telnet::50641,server,nowait \
+		-serial mon:stdio -boot d -cdrom os.iso -m 32 -d cpu -D logQ.txt
+
 clean:
-	rm -f source/*.o kernel.elf iso/boot/kernel.elf os.iso logQ.txt
+	rm -f source/*.o drivers/*.o kernel.elf iso/boot/kernel.elf os.iso logQ.txt

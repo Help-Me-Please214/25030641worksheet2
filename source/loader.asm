@@ -3,6 +3,7 @@ global loader                   ; entry symbol for ELF
 extern sum_of_three             ;  C functions defined in kmain.c
 extern factorial
 extern max_of_two
+extern kmain
 
 MAGIC_NUMBER equ 0x1BADB002     ; GRUB looks for this to recognise a kernel
 FLAGS        equ 0x0            ; multiboot flags
@@ -45,6 +46,6 @@ loader:                         ; GRUB jumps here
     call max_of_two
     add esp, 8
 
-
+call kmain                  ; draw on the screen
 .loop:
     jmp .loop                   ; loop forever: there's nothing to return to

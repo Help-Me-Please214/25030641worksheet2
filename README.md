@@ -1,5 +1,5 @@
 # 25030641worksheet2 - Cameron Gifford(25030641)
-I worked on this alone Claude was used to format this README all explanations are my own.
+I completed this project independently, using Claude to help format the README. I also used Claude to assist with implementing parts of Task 3 due to time constraints.
 
 **Build and run:** `make` builds `os.iso`; `make run` boots it in QEMU.
 
@@ -73,7 +73,7 @@ make clean – Removes generated files so the project can be rebuilt from scratc
 
 ![Task1_Only_Bios.png](Task1_Only_Bios.png)
 
-Initially, the QEMU log only showed BIOS activity rather than the kernel executing. The problem was that Grub was waiting at its boot menu for a selection the kernel had not started running yet which explains why the log only showed BIOS instructions. This was because i had forgotten to boot the kernel before running it by pressing enter which allowed boot process to continue.
+mov eax, 0xCAFEBABE places a known value into the eax register. This makes it possible to check whether the kernel successfully ran by examining the register values in the QEMU log. The .loop section creates an infinite loop using jmp .loop. This is necessary because there is no operating system or driver underneath the kernel to return control to. Unlike previous assembly programs, the kernel cannot simply return to driver.c, so it must remain running.
 
 #### Result
 
@@ -210,3 +210,103 @@ max_of_two(7,42) = eax0000002a = 42
 The final esp value was 00102000. Showing that the stack pointer returned to its original position after the function calls. This confirms that the arguments pushed onto the stack were correctly removed using add esp. 
 
 ![alt text](Task2_Results.png)
+
+## Task 3 - Framebuffer and API
+
+Purpose : Create a framebuffer driver that allows the kernel to display text on the screen, with a 2D API to clear the screen, move the cursor, change text colours and print strings and numbers.
+
+How the framebuffer works (Memory mapped I/O)
+
+```c
+static volatile char *fb = (volatile char *) 0x000B8000;
+
+fb[i * 2] = c;           /* the character */
+fb[i * 2 + 1] = attr;    /* its colour */
+```
+
+The framebuffer is an area of memory that is directly connected to the display. In this case, the screen uses VGA text mode, which has a resolution of 80 columns by 25 rows. The framebuffer starts at memory address 0xB8000. Each screen position takes up 2 bytes:
+
+The first byte stores the character to display.
+
+The second byte stores the character's colour attributes
+
+The character is written to fb[i * 2], while its colour is written to fb[i * 2 + 1]. The pointer is declared as volatile because the framebuffer is connected to hardware. This tells the compiler that every read and write must actually happen. 
+
+Moving the cursor (I/O ports)
+
+```nasm
+outb:
+    mov al, [esp + 8]
+    mov dx, [esp + 4]
+    out dx, al
+    ret
+```
+
+Unlike the framebuffer, the VGA cursor is controlled through I/O ports rather than memory addresses. The out instruction sends a byte to a hardware I/O port. C cannot directly execute this instruction, so I used a small assembly function called outb to allow the C code to communicate with the hardware. The function takes two arguments from the stack:
+
+[esp + 4] contains the I/O port.
+
+[esp + 8] contains the data to send.
+
+These values are loaded into DX and AL respectively before the out instruction sends the byte to the specified port. The cursor is controlled using ports 0x3D4 and 0x3D5. Since the cursor position is 16 bits but each port operation sends one byte, the position must be sent in two parts. The high byte is selected using command 14 and the low byte using command 15. This allows the driver to update the cursor to the correct screen position.
+
+The 2D API
+
+```c
+void fb_move(unsigned short x, unsigned short y)
+{
+    cursor_x = x;
+    cursor_y = y;
+    fb_move_cursor(y * FB_WIDTH + x);
+}
+```
+
+The 2D API provides simpler functions for controlling the framebuffer without having to work directly with memory addresses each time. The fb_move function changes the cursor position using an X and Y coordinate. The framebuffer stores its positions as a single number rather than separate coordinates, so the function converts them using:
+
+[
+position = (y \times 80) + x
+]
+
+This calculates the correct position in the framebuffer based on the row and column. The other functions provide the following features: 
+
+-fb_clear clears the screen by filling the framebuffer with blank characters.
+
+-fb_set_colour changes the text and background colours. The upper 4 bits represent the background colour, while the lower 4 bits represent the foreground colour.
+
+fb_write_char displays an individual character at the current cursor position. It also handles newlines and automatically moves to the next line when the end of a row is reached.
+
+fb_write_string displays a complete string by repeatedly writing individual characters until it reaches the null terminator (0), similar to the string handling from Worksheet 1.
+
+fb_write_number converts an integer into individual digits so that it can be displayed on the screen. Because extracting digits using division gives them in reverse order, the function needs to print them in reverse to display the correct number.
+
+These functions make it easier to display information on the screen without having to manually access the framebuffer each time.
+
+Makefile changes
+
+I updated the Makefile to support the additional driver files and headers.
+
+I introduced an OBJECTS variable to keep track of the object files required to build the kernel. This makes the Makefile easier to maintain because new object files can be added to one list rather than repeatedly changing individual commands. I also introduced pattern rules using %.o. These allow Make to automatically compile different source files into object files without needing a separate rule for every file. For example, the C pattern rule builds an object file from a corresponding C source file, while the NASM pattern rule does the same for assembly files. I added -I. to the compiler flags so that the compiler can find the required driver header files in the project directory. I also added a run-curses target to start QEMU using its curses display mode. This allows the kernel's framebuffer output to be viewed directly inside the terminal.
+
+Problems:
+
+ I encountered a few issues when updating the Makefile and adding the new driver files.
+
+1 Undefined reference to kmain
+
+I initially encountered an undefined reference to kmain when linking the kernel. This happened because the required source file had not been saved before attempting to build the project.
+
+After saving the file and rebuilding, the linker was able to find the function.
+
+2 Duplicate kernel.elf rule
+
+I also encountered an issue with having duplicate rules for kernel.elf in the Makefile. This caused problems when trying to combine the original build instructions with the new driver files.
+
+I resolved this by updating the existing rule to include the new object files rather than creating a separate rule for the same target.
+
+#### Results
+
+![alt text](Task3_Output.png) 
+
+The screenshot shows the framebuffer driver working successfully.
+
+The initial greeting is displayed in white, followed by the results from the three C functions implemented in Task 2, now displayed in green directly on the screen rather than only being visible in the QEMU log. Finally, red text is displayed at coordinate (30, 12), demonstrating that fb_move can position the cursor using X and Y coordinates. This confirms that the framebuffer driver and 2D API are working, including text output, number conversion, colour changes and cursor positioning.
